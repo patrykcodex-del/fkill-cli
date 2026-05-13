@@ -117,6 +117,40 @@ const renderProcessForDisplay = (process_, flags, memoryThreshold, cpuThreshold)
 	};
 };
 
+const renderProcessGroupForDisplay = (processes, flags, memoryThreshold, cpuThreshold) => {
+	const [firstProcess] = processes;
+	const pids = processes.map(process_ => process_.pid);
+	const ports = processes.flatMap(process_ => process_.ports);
+	const totalCpu = processes.reduce((total, process_) => total + (process_.cpu ?? 0), 0);
+	const totalMemory = processes.reduce((total, process_) => total + (process_.memory ?? 0), 0);
+	const displayProcess = {
+		...firstProcess,
+		pid: pids.join(','),
+		ports,
+		cpu: totalCpu,
+		memory: totalMemory,
+	};
+
+	const rendered = renderProcessForDisplay(displayProcess, flags, memoryThreshold, cpuThreshold);
+
+	return {
+		name: `${rendered.name} ${chalk.dim(`(${processes.length} processes)`)}`,
+		value: processes,
+	};
+};
+
+const groupProcessesByName = processes => {
+	const groups = new Map();
+
+	for (const process_ of processes) {
+		const group = groups.get(process_.name) ?? [];
+		group.push(process_);
+		groups.set(process_.name, group);
+	}
+
+	return [...groups.values()].map(group => group.length === 1 ? group[0] : group);
+};
+
 const searchProcessesByPort = (processes, port) => processes.filter(process_ => process_.ports.includes(port));
 
 const searchProcessByPid = (processes, pid) => processes.find(process_ => String(process_.pid) === pid);
@@ -261,9 +295,29 @@ const listProcesses = async (processes, flags) => {
 		pageSize: 10,
 		async source(term = '') {
 			const matchingProcesses = filterAndSortProcesses(processes, term, searcher, flags);
-			return matchingProcesses.map(process_ => renderProcessForDisplay(process_, flags, memoryThreshold, cpuThreshold));
+			return groupProcessesByName(matchingProcesses).map(processOrGroup => Array.isArray(processOrGroup)
+				? renderProcessGroupForDisplay(processOrGroup, flags, memoryThreshold, cpuThreshold)
+				: renderProcessForDisplay(processOrGroup, flags, memoryThreshold, cpuThreshold));
 		},
 	});
+
+	if (Array.isArray(selectedPid)) {
+		const answer = await inquirer.prompt([{
+			type: 'list',
+			name: 'selectedPids',
+			message: `${selectedPid[0].name} processes:`,
+			choices: [
+				{
+					name: `Kill all ${selectedPid.length} ${selectedPid[0].name} processes`,
+					value: selectedPid.map(process_ => process_.pid),
+				},
+				...selectedPid.map(process_ => renderProcessForDisplay(process_, flags, memoryThreshold, cpuThreshold)),
+			],
+		}]);
+
+		performKillSequence(answer.selectedPids);
+		return;
+	}
 
 	performKillSequence(selectedPid);
 };
@@ -284,4 +338,4 @@ const init = async flags => {
 	listProcesses(processesWithPorts, flags);
 };
 
-export {init, handleFkillError};
+export {init, handleFkillError, groupProcessesByName};

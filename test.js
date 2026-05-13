@@ -6,6 +6,7 @@ import delay from 'delay';
 import noopProcess from 'noop-process';
 import {processExists} from 'process-exists';
 import getPort from 'get-port';
+import {groupProcessesByName} from './interactive.js';
 
 const noopProcessKilled = async (t, pid) => {
 	// Ensure the noop process has time to exit
@@ -55,6 +56,19 @@ test('force killing process at unused port throws error', async t => {
 test('silently force killing process at unused port exits with code 0', async t => {
 	const {exitCode} = await execa('./cli.js', ['--force', '--silent', ':1337']);
 	t.is(exitCode, 0);
+});
+
+test('groups processes with matching names', t => {
+	const processes = [
+		{name: 'Chrome', pid: 1, ports: []},
+		{name: 'Safari', pid: 2, ports: []},
+		{name: 'Chrome', pid: 3, ports: []},
+	];
+
+	t.deepEqual(groupProcessesByName(processes), [
+		[processes[0], processes[2]],
+		processes[1],
+	]);
 });
 
 // Case-sensitivity tests only work on Unix-like systems
